@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXUS UI: Drilling Operations Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <!-- Updated font family to match design system's recommendation for legibility -->
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* NEXUS UI Design System - Colors */
+        :root {
+            --bg-dark: #0A0E1F;
+            --bg-medium: #131929;
+            --bg-light: #1C2438;
+            --primary-blue: #00D4FF;
+            --secondary-blue: #4A9EFF;
+            --alert-orange: #FF6B35;
+            --success-green: #00FF88;
+            --critical-red: #FF3B3B; /* Added Critical Red */
+            --primary-text: #FFFFFF;
+            --secondary-text: #8B95B7;
+            --disabled-text: #4A5568;
+            --panel-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        body {
+            font-family: 'Source Sans Pro', sans-serif; /* Updated font family */
+            background-color: var(--bg-dark);
+            color: var(--primary-text);
+            overflow-x: hidden;
+        }
+
+        /* Panel Container */
+        .panel-container {
+            border: 2px solid var(--primary-blue);
+            border-radius: 12px; /* Increased border radius */
+            background-color: rgba(10, 14, 31, 0.9); /* Semi-transparent bg-dark */
+            padding: 32px; /* Increased padding */
+            box-shadow: var(--panel-shadow);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Buttons (Optimized for Gloved Interaction) */
+        .btn-primary {
+            background-color: var(--primary-blue);
+            color: var(--bg-dark);
+            border-radius: 8px;
+            height: 64px; /* Increased for critical actions */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600; /* Semi Bold */
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-primary:hover {
+            filter: brightness(1.2);
+            transform: scale(1.02);
+        }
+        .btn-secondary {
+            background-color: transparent;
+            border: 2px solid var(--primary-blue); /* Updated border width */
+            color: var(--primary-blue);
+            border-radius: 8px;
+            height: 56px; /* Increased for standard actions */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-secondary:hover {
+            background-color: rgba(0, 212, 255, 0.2);
+            transform: scale(1.02);
+        }
+
+        .btn-header {
+            height: 56px; /* Adhering to minimum tap target */
+            padding: 0 24px; /* Increased padding */
+            font-size: 14px;
+        }
+
+        /* Input Fields */
+        .input-field {
+            background-color: var(--bg-medium);
+            border: 1px solid var(--bg-light);
+            border-radius: 4px;
+            height: 56px; /* Minimum height for gloved interaction */
+            padding: 0 16px; /* Adjusted padding */
+            color: var(--primary-text);
+            outline: none;
+            transition: border-color 0.2s ease;
+            font-size: 16px; /* Larger font for readability */
+        }
+        .input-field:focus {
+            border-color: var(--primary-blue);
+        }
+
+        /* Glows & Lighting */
+        .text-glow {
+            text-shadow: 0 0 8px var(--primary-blue);
+        }
+        .alert-pulse {
+            animation: pulse 1.5s infinite cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0px var(--alert-orange); }
+            50% { box-shadow: 0 0 15px var(--alert-orange); }
+            100% { box-shadow: 0 0 0px var(--alert-orange); }
+        }
+        .critical-pulse {
+            animation: critical-pulse 1.5s infinite cubic-bezier(0.4, 0, 0.2, 1); /* Added pulse animation for critical alerts */
+        }
+        @keyframes critical-pulse {
+            0% { box-shadow: 0 0 0px var(--critical-red); }
+            50% { box-shadow: 0 0 15px var(--critical-red); }
+            100% { box-shadow: 0 0 0px var(--critical-red); }
+        }
+
+        /* Scanline Effect */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent 1px,
+                rgba(0, 212, 255, 0.05) 1px,
+                rgba(0, 212, 255, 0.05) 2px
+            );
+            opacity: 0.1;
+            z-index: 1000;
+        }
+
+        /* D3.js Specific Styling */
+        .progress-gauge text {
+            fill: var(--primary-text);
+            font-size: 24px; /* Adjusted font size for readability */
+            font-weight: 700;
+            text-anchor: middle;
+            dominant-baseline: middle;
+        }
+        .sparkline-line {
+            fill: none;
+            stroke-width: 4; /* Increased line thickness */
+            transition: stroke 0.3s ease;
+        }
+        .sparkline-overlay {
+            fill: rgba(0, 212, 255, 0.1);
+            transition: fill 0.3s ease;
+        }
+
+        /* Status Colors */
+        .status-online { color: var(--success-green); }
+        .status-warning { color: var(--alert-orange); }
+        .status-error { color: var(--critical-red); } /* Using Critical Red */
+        .status-processing { color: var(--primary-blue); }
+
+        /* Typography Scale */
+        .text-display-lg { font-size: 56px; font-weight: 800; } /* Adjusted */
+        .text-h1 { font-size: 36px; font-weight: 600; } /* Adjusted */
+        .text-h2 { font-size: 24px; font-weight: 600; } /* Adjusted */
+        .text-h3 { font-size: 18px; font-weight: 400; } /* Adjusted */
+        .text-body { font-size: 15px; font-weight: 400; } /* Adjusted */
+        .text-small { font-size: 13px; font-weight: 400; } /* Adjusted */
+
+        /* Responsive adjustments */
+        @media (max-width: 767px) {
+            .panel-container {
+                padding: 24px; /* Slightly smaller padding on mobile */
+            }
+            .grid-container {
+                gap: 24px; /* Smaller gutter on mobile */
+            }
+            .d3-gauge-container {
+                width: 150px; /* Reduced */
+                height: 150px; /* Reduced */
+            }
+            .d3-sparkline-container {
+                height: 40px; /* Reduced */
+            }
+            .modal-content {
+                width: 95%;
+                max-height: 90vh;
+            }
+            .btn-header {
+                height: 48px;
+                padding: 0 16px;
+                font-size: 13px;
+            }
+            .toggle-switch {
+                width: 70px;
+                height: 40px;
+            }
+            .toggle-slider:before {
+                height: 32px;
+                width: 32px;
+            }
+            input:checked + .toggle-slider:before {
+                transform: translateX(30px);
+            }
+        }
+        @media (min-width: 768px) {
+            .grid-container {
+                gap: 24px; /* Reduced panel spacing */
+            }
+            .grid-cols-tablet {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .d3-gauge-container {
+                width: 200px; /* Reduced */
+                height: 200px; /* Reduced */
+            }
+            .d3-sparkline-container {
+                height: 60px; /* Reduced */
+            }
+            .modal-content {
+                width: 700px;
+                max-height: 80vh;
+            }
+            .toggle-switch {
+                width: 80px; /* Dimensions from design system */
+                height: 44px;
+            }
+            .toggle-slider {
+                height: 44px;
+                width: 80px;
+            }
+            .toggle-slider:before {
+                height: 40px; /* Diameter from design system */
+                width: 40px;
+            }
+            input:checked + .toggle-slider:before {
+                transform: translateX(36px);
+            }
+        }
+
+        /* Modal specific styles */
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            z-index: 100;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .modal-content {
+            background-color: var(--bg-dark);
+            border: 2px solid var(--primary-blue);
+            border-radius: 12px;
+            box-shadow: var(--panel-shadow);
+            padding: 32px;
+            color: var(--primary-text);
+            position: relative;
+            transform: scale(0.95);
+            transition: transform 0.3s ease, opacity 0.3s ease;
+            overflow-y: auto;
+        }
+        .modal-backdrop.show {
+            opacity: 1;
+        }
+        .modal-content.show {
+            opacity: 1;
+            transform: scale(1);
+        }
+        .modal-close-btn {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            font-size: 32px;
+            color: var(--secondary-text);
+            cursor: pointer;
+            transition: color 0.2s ease;
+        }
+        .modal-close-btn:hover {
+            color: var(--primary-blue);
+        }
+
+        /* Update Frequency Buttons */
+        .freq-button {
+            background-color: var(--bg-medium);
+            border: 1px solid var(--bg-light);
+            color: var(--secondary-text);
+            padding: 16px; /* Generous padding */
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            flex: 1;
+            text-align: center;
+            transition: all 0.2s ease;
+            height: 56px; /* Min tap target height */
+        }
+        .freq-button.active, .freq-button:hover {
+            background-color: var(--primary-blue);
+            color: var(--bg-dark);
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 10px rgba(0, 212, 255, 0.3);
+            transform: scale(1.02);
+        }
+
+        /* Slider styling for fat-finger friendly */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 12px; /* Thicker track */
+            background: var(--bg-medium);
+            border-radius: 6px;
+            outline: none;
+            cursor: grab;
+            transition: background 0.2s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 40px; /* Large thumb */
+            height: 40px;
+            background: var(--primary-blue);
+            border-radius: 50%;
+            cursor: grab;
+            box-shadow: 0 0 5px rgba(0, 212, 255, 0.5);
+            margin-top: -14px; /* Center thumb on track */
+            transition: background 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 40px;
+            height: 40px;
+            background: var(--primary-blue);
+            border-radius: 50%;
+            cursor: grab;
+            box-shadow: 0 0 5px rgba(0, 212, 255, 0.5);
+            transition: background 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        input[type="range"]:active::-webkit-slider-thumb {
+            cursor: grabbing;
+        }
+        input[type="range"]:active::-moz-range-thumb {
+            cursor: grabbing;
+        }
+
+        /* Toggle switch styling */
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 80px; /* Dimensions from design system */
+            height: 44px;
+        }
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .toggle-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: var(--bg-medium);
+            border: 2px solid var(--secondary-text);
+            transition: .4s;
+            border-radius: 44px;
+        }
+        .toggle-slider:before {
+            position: absolute;
+            content: "";
+            height: 40px; /* Large thumb diameter */
+            width: 40px;
+            left: 2px;
+            bottom: 0px;
+            background-color: var(--secondary-text);
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .toggle-slider {
+            background-color: var(--success-green);
+            border-color: var(--success-green);
+        }
+        input:checked + .toggle-slider:before {
+            transform: translateX(34px);
+            background-color: var(--bg-dark);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-bg-medium text-primary-text py-4 px-6 flex justify-between items-center shadow-lg relative z-20">
+        <div class="flex items-center space-x-4">
+            <span class="text-h1 text-primary-blue text-glow">RIG 123</span>
+            <span class="text-secondary-text text-small">OPERATIONAL DASHBOARD</span>
+        </div>
+        <div class="flex space-x-2">
+            <button id="settings-btn" class="btn-secondary btn-header">
+                <span class="mr-1">⚙️</span> Settings
+            </button>
+            <button class="btn-secondary btn-header">
+                <span class="mr-1">📊</span> Reports
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <!-- Increased gutter and panel spacing -->
+    <main class="flex-1 container mx-auto px-4 py-6 md:py-8 grid grid-cols-1 gap-6 md:grid-cols-tablet lg:grid-cols-3">
+
+        <!-- Panel 1: Core Metrics & Drilling Progress -->
+        <section class="panel-container lg:col-span-2 flex flex-col md:flex-row items-center justify-around space-y-8 md:space-y-0 md:space-x-8">
+            <div class="flex flex-col items-center md:items-start text-center md:text-left w-full md:w-auto">
+                <h2 class="text-h2 mb-6 text-primary-blue text-glow">CURRENT READINGS</h2>
+                <div class="space-y-6 w-full">
+                    <div class="flex flex-col items-center md:items-start">
+                        <span class="text-secondary-text text-small">DEPTH</span>
+                        <div class="flex items-baseline space-x-2">
+                            <span id="depth-value" class="text-display-lg text-success-green">2500</span>
+                            <span class="text-h2 text-secondary-text">ft</span>
+                        </div>
+                        <div id="depth-sparkline" class="d3-sparkline-container w-full max-w-[250px] h-[40px] md:h-[60px]"></div>
+                    </div>
+                    <div class="flex flex-col items-center md:items-start">
+                        <span class="text-secondary-text text-small">PRESSURE</span>
+                        <div class="flex items-baseline space-x-2">
+                            <span id="pressure-value" class="text-display-lg text-success-green">3500</span>
+                            <span class="text-h2 text-secondary-text">psi</span>
+                        </div>
+                        <div id="pressure-sparkline" class="d3-sparkline-container w-full max-w-[250px] h-[40px] md:h-[60px]"></div>
+                    </div>
+                    <div class="flex flex-col items-center md:items-start">
+                        <span class="text-secondary-text text-small">TEMPERATURE</span>
+                        <div class="flex items-baseline space-x-2">
+                            <span id="temp-value" class="text-display-lg text-success-green">185</span>
+                            <span class="text-h2 text-secondary-text">°F</span>
+                        </div>
+                        <div id="temp-sparkline" class="d3-sparkline-container w-full max-w-[250px] h-[40px] md:h-[60px]"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col items-center justify-center w-full md:w-auto">
+                <h2 class="text-h2 mb-6 text-primary-blue text-glow">DRILLING PROGRESS</h2>
+                <div id="drilling-progress-gauge" class="d3-gauge-container w-[150px] h-[150px] md:w-[200px] md:h-[200px]"></div>
+                <span id="progress-text" class="text-h1 mt-4 text-success-green">76%</span>
+            </div>
+        </section>
+
+        <!-- Panel 2: Operational Status & Controls -->
+        <section class="panel-container flex flex-col">
+            <h2 class="text-h2 mb-6 text-primary-blue text-glow">OPERATIONAL STATUS</h2>
+            <div class="flex-1 flex flex-col justify-between">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between bg-bg-medium p-4 rounded-md border border-bg-light">
+                        <span class="text-body text-secondary-text">Drilling State:</span>
+                        <span id="drilling-state" class="text-h3 text-success-green status-online">ACTIVE</span>
+                    </div>
+                    <div class="flex items-center justify-between bg-bg-medium p-4 rounded-md border border-bg-light">
+                        <span class="text-body text-secondary-text">Pump Status:</span>
+                        <span id="pump-status" class="text-h3 text-success-green status-online">NORMAL</span>
+                    </div>
+                    <div class="flex items-center justify-between bg-bg-medium p-4 rounded-md border border-bg-light">
+                        <span class="text-body text-secondary-text">System Health:</span>
+                        <span id="system-health" class="text-h3 text-success-green status-online">OPTIMAL</span>
+                    </div>
+                </div>
+
+                <div class="mt-8 flex flex-col space-y-4">
+                    <button id="pause-btn" class="btn-primary">PAUSE DRILLING</button>
+                    <button id="resume-btn" class="btn-secondary">RESUME OPERATIONS</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 3: Critical Alerts -->
+        <section class="panel-container lg:col-span-3 flex flex-col">
+            <h2 class="text-h2 mb-6 text-primary-blue text-glow">CRITICAL ALERTS</h2>
+            <div id="alert-list" class="flex-1 space-y-4">
+                <!-- Alerts will be dynamically added here -->
+                <div class="bg-bg-medium p-4 rounded-md border border-alert-orange flex items-center justify-between alert-pulse">
+                    <span class="text-alert-orange text-body">⚠️ PRESSURE SPIKE DETECTED</span>
+                    <span class="text-secondary-text text-small alert-timestamp">JUST NOW</span>
+                </div>
+                <div class="bg-bg-medium p-4 rounded-md border border-alert-orange flex items-center justify-between">
+                    <span class="text-alert-orange text-body">🔥 HIGH TEMPERATURE WARNING</span>
+                    <span class="text-secondary-text text-small alert-timestamp">2 MINUTES AGO</span>
+                </div>
+                <div class="bg-bg-medium p-4 rounded-md border border-bg-light flex items-center justify-between">
+                    <span class="text-success-green text-body">✅ ALL SYSTEMS NORMAL</span>
+                    <span class="text-secondary-text text-small alert-timestamp">5 MINUTES AGO</span>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bottom Navigation (Simplified for Dashboard Prototype) -->
+    <nav class="bg-bg-medium text-primary-text py-3 px-4 flex justify-around items-center border-t border-bg-light sticky bottom-0 z-20">
+        <a href="#" class="flex flex-col items-center text-primary-blue text-small">
+            <span class="text-xl">🏠</span> Dashboard
+        </a>
+        <a href="#" class="flex flex-col items-center text-secondary-text hover:text-primary-blue text-small">
+            <span class="text-xl">📝</span> Data Entry
+        </a>
+        <a href="#" class="flex flex-col items-center text-secondary-text hover:text-primary-blue text-small">
+            <span class="text-xl">🔔</span> Alerts
+        </a>
+        <a href="#" class="flex flex-col items-center text-secondary-text hover:text-primary-blue text-small">
+            <span class="text-xl">⚙️</span> Status
+        </a>
+        <a href="#" class="flex flex-col items-center text-secondary-text hover:text-primary-blue text-small">
+            <span class="text-xl">📄</span> Reports
+        </a>
+    </nav>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal-backdrop" class="modal-backdrop">
+        <div id="settings-modal-content" class="modal-content">
+            <span class="modal-close-btn">&times;</span>
+            <h2 class="text-h2 mb-6 text-primary-blue text-glow text-center">SYSTEM SETTINGS</h2>
+
+            <div class="space-y-6">
+                <!-- Alert Thresholds -->
+                <div>
+                    <h3 class="text-h3 mb-3 text-primary-blue">ALERT THRESHOLDS</h3>
+                    <p class="text-secondary-text text-small mb-4">Adjust the values that trigger critical alerts. Use large, precise input methods for field operations.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- Depth Low -->
+                        <div>
+                            <label for="depth-threshold-low-num" class="block text-secondary-text text-small mb-1">Depth Low (ft)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="depth-threshold-low-slider" min="0" max="10000" step="10" value="2300" class="flex-1 accent-primary-blue">
+                                <input type="number" id="depth-threshold-low-num" class="input-field w-24 text-body text-center" value="2300">
+                            </div>
+                        </div>
+                        <!-- Depth High -->
+                        <div>
+                            <label for="depth-threshold-high-num" class="block text-secondary-text text-small mb-1">Depth High (ft)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="depth-threshold-high-slider" min="0" max="10000" step="10" value="2650" class="flex-1 accent-primary-blue">
+                                <input type="number" id="depth-threshold-high-num" class="input-field w-24 text-body text-center" value="2650">
+                            </div>
+                        </div>
+                        <!-- Pressure Low -->
+                        <div>
+                            <label for="pressure-threshold-low-num" class="block text-secondary-text text-small mb-1">Pressure Low (psi)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="pressure-threshold-low-slider" min="0" max="10000" step="50" value="3300" class="flex-1 accent-primary-blue">
+                                <input type="number" id="pressure-threshold-low-num" class="input-field w-24 text-body text-center" value="3300">
+                            </div>
+                        </div>
+                        <!-- Pressure High -->
+                        <div>
+                            <label for="pressure-threshold-high-num" class="block text-secondary-text text-small mb-1">Pressure High (psi)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="pressure-threshold-high-slider" min="0" max="10000" step="50" value="3650" class="flex-1 accent-primary-blue">
+                                <input type="number" id="pressure-threshold-high-num" class="input-field w-24 text-body text-center" value="3650">
+                            </div>
+                        </div>
+                        <!-- Temperature Low -->
+                        <div>
+                            <label for="temp-threshold-low-num" class="block text-secondary-text text-small mb-1">Temperature Low (°F)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="temp-threshold-low-slider" min="0" max="300" step="5" value="160" class="flex-1 accent-primary-blue">
+                                <input type="number" id="temp-threshold-low-num" class="input-field w-24 text-body text-center" value="160">
+                            </div>
+                        </div>
+                        <!-- Temperature High -->
+                        <div>
+                            <label for="temp-threshold-high-num" class="block text-secondary-text text-small mb-1">Temperature High (°F)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" id="temp-threshold-high-slider" min="0" max="300" step="5" value="195" class="flex-1 accent-primary-blue">
+                                <input type="number" id="temp-threshold-high-num" class="input-field w-24 text-body text-center" value="195">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Display Settings -->
+                <div>
+                    <h3 class="text-h3 mb-3 text-primary-blue">DISPLAY & FEEDBACK</h3>
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="text-body text-secondary-text">Display Brightness</span>
+                            <input type="range" id="brightness-slider" min="0.5" max="1.0" step="0.05" value="1.0" class="w-1/2 accent-primary-blue">
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-body text-secondary-text">Haptic Feedback</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="haptic-toggle" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0 sm:space-x-4">
+                            <span class="text-body text-secondary-text">Data Update Frequency</span>
+                            <div id="update-frequency-buttons" class="flex flex-1 space-x-2 w-full sm:w-auto">
+                                <button class="freq-button" data-value="1500">Fast (1.5s)</button>
+                                <button class="freq-button" data-value="3000">Medium (3s)</button>
+                                <button class="freq-button" data-value="5000">Slow (5s)</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-8 flex justify-end space-x-4">
+                <button id="cancel-settings-btn" class="btn-secondary px-6 py-2">CANCEL</button>
+                <button id="save-settings-btn" class="btn-primary px-6 py-2">SAVE CHANGES</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // D3.js Gauge for Drilling Progress
+    const gaugeContainer = d3.select("#drilling-progress-gauge");
+    const gaugeWidth = gaugeContainer.node().offsetWidth;
+    const gaugeHeight = gaugeContainer.node().offsetHeight;
+    const gaugeRadius = Math.min(gaugeWidth, gaugeHeight) / 2 - 10;
+
+    const svgGauge = gaugeContainer.append("svg")
+        .attr("width", "100%") // Set width to 100% of parent container
+        .attr("height", "100%") // Set height to 100% of parent container
+        .attr("viewBox", `0 0 ${gaugeWidth} ${gaugeHeight}`) // Add viewBox for proper scaling
+        .attr("preserveAspectRatio", "xMidYMid meet") // Maintain aspect ratio
+        .append("g")
+        .attr("transform", `translate(${gaugeWidth / 2},${gaugeHeight / 2})`);
+
+    const arc = d3.arc()
+        .innerRadius(gaugeRadius * 0.7)
+        .outerRadius(gaugeRadius * 0.9)
+        .startAngle(-Math.PI / 2);
+
+    const backgroundArc = svgGauge.append("path")
+        .datum({ endAngle: Math.PI / 2 })
+        .attr("class", "progress-gauge-bg")
+        .attr("fill", "var(--bg-light)")
+        .attr("d", arc);
+
+    const foregroundArc = svgGauge.append("path")
+        .datum({ endAngle: -Math.PI / 2 })
+        .attr("class", "progress-gauge-fg")
+        .attr("fill", "var(--success-green)")
+        .attr("d", arc);
+
+    const progressText = d3.select("#progress-text");
+
+    function updateGauge(percentage) {
+        const endAngle = (percentage / 100) * Math.PI - Math.PI / 2;
+        foregroundArc.transition()
+            .duration(750)
+            .attrTween("d", function(d) {
+                const interpolate = d3.interpolate(d.endAngle, endAngle);
+                return function(t) {
+                    d.endAngle = interpolate(t);
+                    return arc(d);
+                };
+            });
+        progressText.text(`${percentage}%`);
+        if (percentage < 50) {
+            progressText.attr("class", "text-h1 mt-4 text-alert-orange");
+            foregroundArc.attr("fill", "var(--alert-orange)");
+        } else if (percentage < 80) {
+            progressText.attr("class", "text-h1 mt-4 text-primary-blue");
+            foregroundArc.attr("fill", "var(--primary-blue)");
+        } else {
+            progressText.attr("class", "text-h1 mt-4 text-success-green");
+            foregroundArc.attr("fill", "var(--success-green)");
+        }
+    }
+
+    // D3.js Sparklines
+    function createSparkline(containerId, initialData, color, threshold = null) {
+        const container = d3.select(containerId);
+        const width = container.node().offsetWidth;
+        const height = container.node().offsetHeight;
+        const margin = { top: 5, right: 5, bottom: 5, left: 5 };
+        const innerWidth = width - margin.left - margin.right;
+        const innerHeight = height - margin.top - margin.bottom;
+
+        const svg = container.append("svg")
+            .attr("width", "100%") // Set width to 100% of parent container
+            .attr("height", "100%") // Set height to 100% of parent container
+            .attr("viewBox", `0 0 ${width} ${height}`) // Add viewBox for proper scaling
+            .attr("preserveAspectRatio", "xMidYMid meet") // Maintain aspect ratio
+            .append("g")
+            .attr("transform", `translate(${margin.left},${margin.top})`);
+
+        const x = d3.scaleLinear()
+            .range([0, innerWidth]);
+
+        const y = d3.scaleLinear()
+            .range([innerHeight, 0]);
+
+        const line = d3.line()
+            .x((d, i) => x(i))
+            .y(d => y(d));
+
+        const area = d3.area()
+            .x((d, i) => x(i))
+            .y0(innerHeight)
+            .y1(d => y(d));
+
+        const path = svg.append("path")
+            .attr("class", "sparkline-line")
+            .attr("stroke", color);
+
+        const areaPath = svg.append("path")
+            .attr("class", "sparkline-overlay")
+            .attr("fill", "rgba(0, 212, 255, 0.1)");
+
+        function updateSparkline(data, currentValue, currentThreshold) {
+            x.domain([0, data.length - 1]);
+            y.domain(d3.extent(data));
+
+            path.datum(data)
+                .attr("d", line);
+
+            areaPath.datum(data)
+                .attr("d", area);
+
+            // Update color based on threshold
+            const valueElement = d3.select(containerId.replace('-sparkline', '-value'));
+            if (currentThreshold) {
+                if (currentValue > currentThreshold.high || currentValue < currentThreshold.low) {
+                    // Use critical-red for severe errors based on design system
+                    const statusClass = (currentValue > currentThreshold.high || currentValue < currentThreshold.low) ? "text-display-lg text-critical-red" : "text-display-lg text-alert-orange";
+                    valueElement.attr("class", statusClass);
+                    path.attr("stroke", "var(--critical-red)");
+                    areaPath.attr("fill", "rgba(255, 59, 59, 0.1)"); // Critical Red with 10% opacity
+                } else {
+                    valueElement.attr("class", "text-display-lg text-success-green");
+                    path.attr("stroke", color);
+                    areaPath.attr("fill", "rgba(0, 212, 255, 0.1)");
+                }
+            }
+        }
+        return updateSparkline;
+    }
+
+    // Settings State
+    let settings = {
+        thresholds: {
+            depth: { low: 2300, high: 2650 },
+            pressure: { low: 3300, high: 3650 },
+            temperature: { low: 160, high: 195 }
+        },
+        brightness: 1.0,
+        hapticFeedback: true,
+        updateFrequency: 1500 // milliseconds
+    };
+
+    // Simulated Data & Update Loop
+    let depthHistory = Array.from({ length: 20 }, (_, i) => 2400 + Math.random() * 200);
+    let pressureHistory = Array.from({ length: 20 }, (_, i) => 3400 + Math.random() * 200);
+    let tempHistory = Array.from({ length: 20 }, (_, i) => 170 + Math.random() * 30);
+    let drillingProgress = 76;
+    let drillingActive = true;
+    let updateIntervalId; // To store the interval ID for clearing
+
+    const updateDepthSparkline = createSparkline("#depth-sparkline", depthHistory, "var(--success-green)");
+    const updatePressureSparkline = createSparkline("#pressure-sparkline", pressureHistory, "var(--success-green)");
+    const updateTempSparkline = createSparkline("#temp-sparkline", tempHistory, "var(--success-green)");
+
+    const depthValueEl = document.getElementById('depth-value');
+    const pressureValueEl = document.getElementById('pressure-value');
+    const tempValueEl = document.getElementById('temp-value');
+    const drillingStateEl = document.getElementById('drilling-state');
+    const pumpStatusEl = document.getElementById('pump-status');
+    const systemHealthEl = document.getElementById('system-health');
+    const alertListEl = document.getElementById('alert-list');
+
+    function formatTimeAgo(milliseconds) {
+        const seconds = Math.floor(milliseconds / 1000);
+        const minutes = Math.floor(seconds / 60);
+        const hours = Math.floor(minutes / 60);
+        const days = Math.floor(hours / 24);
+
+        if (seconds < 10) return "JUST NOW";
+        if (seconds < 60) return `${seconds} SECONDS AGO`;
+        if (minutes === 1) return "1 MINUTE AGO";
+        if (minutes < 60) return `${minutes} MINUTES AGO`;
+        if (hours === 1) return "1 HOUR AGO";
+        if (hours < 24) return `${hours} HOURS AGO`;
+        if (days === 1) return "1 DAY AGO";
+        return `${days} DAYS AGO`;
+    }
+
+    let alertTimestamps = {}; // Store timestamps for dynamic alerts
+
+    function updateDashboard() {
+        if (drillingActive) {
+            // Simulate data changes
+            const newDepth = Math.round(depthHistory[depthHistory.length - 1] + (Math.random() - 0.5) * 10);
+            const newPressure = Math.round(pressureHistory[pressureHistory.length - 1] + (Math.random() - 0.5) * 20);
+            const newTemp = Math.round(tempHistory[tempHistory.length - 1] + (Math.random() - 0.5) * 2);
+
+            depthHistory.push(newDepth);
+            pressureHistory.push(newPressure);
+            tempHistory.push(newTemp);
+
+            if (depthHistory.length > 20) depthHistory.shift();
+            if (pressureHistory.length > 20) pressureHistory.shift();
+            if (tempHistory.length > 20) tempHistory.shift();
+
+            depthValueEl.textContent = newDepth;
+            pressureValueEl.textContent = newPressure;
+            tempValueEl.textContent = newTemp;
+
+            updateDepthSparkline(depthHistory, newDepth, settings.thresholds.depth);
+            updatePressureSparkline(pressureHistory, newPressure, settings.thresholds.pressure);
+            updateTempSparkline(tempHistory, newTemp, settings.thresholds.temperature);
+
+            // Simulate drilling progress
+            drillingProgress = Math.min(100, drillingProgress + 0.1);
+            updateGauge(Math.round(drillingProgress));
+
+            // Simulate alerts/status changes
+            let currentAlerts = [];
+            let pressureStatus = 'NORMAL';
+            let tempStatus = 'NORMAL';
+            let systemStatus = 'OPTIMAL'; // New variable for overall system health
+            const now = Date.now();
+
+            // Clear old timestamps for non-persisting alerts
+            for (const key in alertTimestamps) {
+                if (!currentAlerts.some(alert => alert.key === key)) {
+                    delete alertTimestamps[key];
+                }
+            }
+
+            // Check for critical pressure alerts
+            if (newPressure > settings.thresholds.pressure.high + 100 || newPressure < settings.thresholds.pressure.low - 100) { // More extreme values for critical
+                const alertKey = 'pressure_critical';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '🚨 CRITICAL PRESSURE EXCEEDED', type: 'critical', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                pressureStatus = 'CRITICAL';
+                systemStatus = 'CRITICAL';
+            } else if (newPressure > settings.thresholds.pressure.high) {
+                const alertKey = 'pressure_spike';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '⚠️ PRESSURE SPIKE DETECTED', type: 'warning', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                pressureStatus = 'HIGH';
+                systemStatus = 'DEGRADED';
+            } else if (newPressure < settings.thresholds.pressure.low) {
+                const alertKey = 'low_pressure';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '❗ LOW PRESSURE WARNING', type: 'warning', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                pressureStatus = 'LOW';
+                systemStatus = 'DEGRADED';
+            }
+
+            // Check for critical temperature alerts
+            if (newTemp > settings.thresholds.temperature.high + 10 || newTemp < settings.thresholds.temperature.low - 10) { // More extreme values for critical
+                const alertKey = 'temp_critical';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '🔥 CRITICAL TEMPERATURE EXCEEDED', type: 'critical', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                tempStatus = 'CRITICAL';
+                systemStatus = 'CRITICAL';
+            } else if (newTemp > settings.thresholds.temperature.high) {
+                const alertKey = 'high_temp';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '🔥 HIGH TEMPERATURE WARNING', type: 'warning', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                tempStatus = 'HIGH';
+                if (systemStatus !== 'CRITICAL') systemStatus = 'DEGRADED';
+            } else if (newTemp < settings.thresholds.temperature.low) {
+                const alertKey = 'low_temp';
+                if (!alertTimestamps[alertKey]) alertTimestamps[alertKey] = now;
+                currentAlerts.push({ text: '❄️ LOW TEMPERATURE WARNING', type: 'warning', key: alertKey, timestamp: alertTimestamps[alertKey] });
+                tempStatus = 'LOW';
+                if (systemStatus !== 'CRITICAL') systemStatus = 'DEGRADED';
+            }
+
+            // Update operational status text
+            drillingStateEl.textContent = 'ACTIVE';
+            drillingStateEl.className = 'text-h3 text-success-green status-online';
+
+            if (pressureStatus === 'CRITICAL' || tempStatus === 'CRITICAL') {
+                pumpStatusEl.textContent = 'CRITICAL';
+                pumpStatusEl.className = 'text-h3 text-critical-red status-error';
+                systemHealthEl.textContent = 'CRITICAL';
+                systemHealthEl.className = 'text-h3 text-critical-red status-error';
+            } else if (pressureStatus !== 'NORMAL' || tempStatus !== 'NORMAL') {
+                pumpStatusEl.textContent = 'ATTENTION';
+                pumpStatusEl.className = 'text-h3 text-alert-orange status-warning';
+                systemHealthEl.textContent = 'DEGRADED';
+                systemHealthEl.className = 'text-h3 text-alert-orange status-warning';
+            } else {
+                pumpStatusEl.textContent = 'NORMAL';
+                pumpStatusEl.className = 'text-h3 text-success-green status-online';
+                systemHealthEl.textContent = 'OPTIMAL';
+                systemHealthEl.className = 'text-h3 text-success-green status-online';
+            }
+
+            // Update alert list
+            alertListEl.innerHTML = '';
+            if (currentAlerts.length === 0) {
+                alertListEl.innerHTML = `
+                    <div class="bg-bg-medium p-4 rounded-md border border-bg-light flex items-center justify-between">
+                        <span class="text-success-green text-body">✅ ALL SYSTEMS NORMAL</span>
+                        <span class="text-secondary-text text-small alert-timestamp">JUST NOW</span>
+                    </div>
+                `;
+            } else {
+                currentAlerts.forEach(alert => {
+                    const alertClass = alert.type === 'critical' ? 'border-critical-red critical-pulse' : 'border-alert-orange alert-pulse';
+                    const alertTextColor = alert.type === 'critical' ? 'text-critical-red' : 'text-alert-orange';
+                    const timeAgo = formatTimeAgo(now - alert.timestamp);
+                    alertListEl.innerHTML += `
+                        <div class="bg-bg-medium p-4 rounded-md border ${alertClass} flex items-center justify-between">
+                            <span class="${alertTextColor} text-body">${alert.text}</span>
+                            <span class="text-secondary-text text-small alert-timestamp">${timeAgo}</span>
+                        </div>
+                    `;
+                });
+            }
+
+            // Apply brightness (visual simulation)
+            document.body.style.filter = `brightness(${settings.brightness})`;
+        } else {
+            drillingStateEl.textContent = 'PAUSED';
+            drillingStateEl.className = 'text-h3 text-primary-blue status-processing';
+            pumpStatusEl.textContent = 'IDLE';
+            pumpStatusEl.className = 'text-h3 text-secondary-text';
+            systemHealthEl.textContent = 'STANDBY';
+            systemHealthEl.className = 'text-h3 text-secondary-text';
+        }
+    }
+
+    // Control Buttons
+    document.getElementById('pause-btn').addEventListener('click', () => {
+        drillingActive = false;
+        document.getElementById('pause-btn').classList.remove('btn-primary');
+        document.getElementById('pause-btn').classList.add('btn-secondary');
+        document.getElementById('resume-btn').classList.remove('btn-secondary');
+        document.getElementById('resume-btn').classList.add('btn-primary');
+    });
+
+    document.getElementById('resume-btn').addEventListener('click', () => {
+        drillingActive = true;
+        document.getElementById('resume-btn').classList.remove('btn-primary');
+        document.getElementById('resume-btn').classList.add('btn-secondary');
+        document.getElementById('pause-btn').classList.remove('btn-secondary');
+        document.getElementById('pause-btn').classList.add('btn-primary');
+    });
+
+    // Settings Modal Logic
+    const settingsBtn = document.getElementById('settings-btn');
+    const settingsModalBackdrop = document.getElementById('settings-modal-backdrop');
+    const settingsModalContent = document.getElementById('settings-modal-content');
+    const closeModalBtn = settingsModalContent.querySelector('.modal-close-btn');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
+
+    // Input fields for settings
+    const thresholdInputs = {
+        depthLow: { num: document.getElementById('depth-threshold-low-num'), slider: document.getElementById('depth-threshold-low-slider') },
+        depthHigh: { num: document.getElementById('depth-threshold-high-num'), slider: document.getElementById('depth-threshold-high-slider') },
+        pressureLow: { num: document.getElementById('pressure-threshold-low-num'), slider: document.getElementById('pressure-threshold-low-slider') },
+        pressureHigh: { num: document.getElementById('pressure-threshold-high-num'), slider: document.getElementById('pressure-threshold-high-slider') },
+        tempLow: { num: document.getElementById('temp-threshold-low-num'), slider: document.getElementById('temp-threshold-low-slider') },
+        tempHigh: { num: document.getElementById('temp-threshold-high-num'), slider: document.getElementById('temp-threshold-high-slider') }
+    };
+
+    const brightnessSlider = document.getElementById('brightness-slider');
+    const hapticToggle = document.getElementById('haptic-toggle');
+    const updateFrequencyButtonsContainer = document.getElementById('update-frequency-buttons');
+    const updateFrequencyButtons = updateFrequencyButtonsContainer.querySelectorAll('.freq-button');
+
+    function setupThresholdInputListeners(key, min, max) {
+        const { num, slider } = thresholdInputs[key];
+
+        num.addEventListener('input', () => {
+            let val = parseInt(num.value);
+            if (isNaN(val)) val = min; // Default to min if not a number
+            val = Math.max(min, Math.min(max, val)); // Clamp to slider range
+            num.value = val;
+            slider.value = val;
+        });
+
+        slider.addEventListener('input', () => {
+            num.value = slider.value;
+        });
+    }
+
+    setupThresholdInputListeners('depthLow', 0, 10000);
+    setupThresholdInputListeners('depthHigh', 0, 10000);
+    setupThresholdInputListeners('pressureLow', 0, 10000);
+    setupThresholdInputListeners('pressureHigh', 0, 10000);
+    setupThresholdInputListeners('tempLow', 0, 300);
+    setupThresholdInputListeners('tempHigh', 0, 300);
+
+
+    function openSettingsModal() {
+        // Populate modal with current settings
+        thresholdInputs.depthLow.num.value = settings.thresholds.depth.low;
+        thresholdInputs.depthLow.slider.value = settings.thresholds.depth.low;
+        thresholdInputs.depthHigh.num.value = settings.thresholds.depth.high;
+        thresholdInputs.depthHigh.slider.value = settings.thresholds.depth.high;
+        thresholdInputs.pressureLow.num.value = settings.thresholds.pressure.low;
+        thresholdInputs.pressureLow.slider.value = settings.thresholds.pressure.low;
+        thresholdInputs.pressureHigh.num.value = settings.thresholds.pressure.high;
+        thresholdInputs.pressureHigh.slider.value = settings.thresholds.pressure.high;
+        thresholdInputs.tempLow.num.value = settings.thresholds.temperature.low;
+        thresholdInputs.tempLow.slider.value = settings.thresholds.temperature.low;
+        thresholdInputs.tempHigh.num.value = settings.thresholds.temperature.high;
+        thresholdInputs.tempHigh.slider.value = settings.thresholds.temperature.high;
+        
+        brightnessSlider.value = settings.brightness;
+        hapticToggle.checked = settings.hapticFeedback;
+        
+        // Set active state for update frequency buttons
+        updateFrequencyButtons.forEach(button => {
+            if (parseInt(button.dataset.value) === settings.updateFrequency) {
+                button.classList.add('active');
+            } else {
+                button.classList.remove('active');
+            }
+        });
+
+        settingsModalBackdrop.style.display = 'flex';
+        setTimeout(() => {
+            settingsModalBackdrop.classList.add('show');
+            settingsModalContent.classList.add('show');
+        }, 10); // Small delay for transition
+    }
+
+    function closeSettingsModal() {
+        settingsModalBackdrop.classList.remove('show');
+        settingsModalContent.classList.remove('show');
+        setTimeout(() => {
+            settingsModalBackdrop.style.display = 'none';
+        }, 300); // Match transition duration
+    }
+
+    function saveSettings() {
+        // Update settings object from modal inputs
+        settings.thresholds.depth.low = parseInt(thresholdInputs.depthLow.num.value);
+        settings.thresholds.depth.high = parseInt(thresholdInputs.depthHigh.num.value);
+        settings.thresholds.pressure.low = parseInt(thresholdInputs.pressureLow.num.value);
+        settings.thresholds.pressure.high = parseInt(thresholdInputs.pressureHigh.num.value);
+        settings.thresholds.temperature.low = parseInt(thresholdInputs.tempLow.num.value);
+        settings.thresholds.temperature.high = parseInt(thresholdInputs.tempHigh.num.value);
+        settings.brightness = parseFloat(brightnessSlider.value);
+        settings.hapticFeedback = hapticToggle.checked;
+        
+        // Get selected update frequency from active button
+        const selectedFreqButton = updateFrequencyButtonsContainer.querySelector('.freq-button.active');
+        const newUpdateFrequency = selectedFreqButton ? parseInt(selectedFreqButton.dataset.value) : settings.updateFrequency;
+
+        // If update frequency changed, clear and restart interval
+        if (newUpdateFrequency !== settings.updateFrequency) {
+            settings.updateFrequency = newUpdateFrequency;
+            clearInterval(updateIntervalId);
+            updateIntervalId = setInterval(updateDashboard, settings.updateFrequency);
+        }
+
+        // Re-run dashboard update to apply new thresholds and brightness
+        updateDashboard();
+
+        // Simulate haptic feedback if enabled (in a real device, this would trigger a vibration)
+        if (settings.hapticFeedback && 'vibrate' in navigator) {
+            navigator.vibrate(50); // Short vibration
+            console.log("Haptic feedback triggered!");
+        }
+
+        closeSettingsModal();
+    }
+
+    settingsBtn.addEventListener('click', openSettingsModal);
+    closeModalBtn.addEventListener('click', closeSettingsModal);
+    cancelSettingsBtn.addEventListener('click', closeSettingsModal);
+    saveSettingsBtn.addEventListener('click', saveSettings);
+
+    // Event listener for update frequency buttons
+    updateFrequencyButtonsContainer.addEventListener('click', (e) => {
+        if (e.target.classList.contains('freq-button')) {
+            updateFrequencyButtons.forEach(button => button.classList.remove('active'));
+            e.target.classList.add('active');
+        }
+    });
+
+    // Initial render and continuous update
+    updateDashboard();
+    updateIntervalId = setInterval(updateDashboard, settings.updateFrequency); // Start the interval
+});
+</script>
+</body>
+</html>
